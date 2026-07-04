@@ -86,15 +86,22 @@ def get_due_date_details(day_str, target_month_offset=0):
         return datetime.date.today()
 
 # --- CALENDAR FIXED-BLOCK ENGINE CALCULATOR ---
-# Anchor to a historical Tuesday/Wednesday split date to establish our 4-week solid blocks
-CYCLE_ANCHOR = datetime.date(2026, 6, 10) # June 10th starts a distinct block week 1
+# Anchor to a historical start date to establish our permanent 4-week blocks
+CYCLE_ANCHOR = datetime.date(2026, 6, 10) 
 today = datetime.date.today()
 
-# Calculate exactly how many weeks have passed since our global anchor
+# Calculate exactly how many weeks have passed since our historical anchor
 weeks_since_anchor = int((today - CYCLE_ANCHOR).days / 7)
+
 # Group weeks completely into chunks of 4-week blocks
 current_block_cycle_num = weeks_since_anchor // 4
 block_start_wednesday = CYCLE_ANCHOR + datetime.timedelta(weeks=current_block_cycle_num * 4)
+
+# Force the app to advance to the NEXT 4-week block if we are in the last week of the current block
+# and have passed the cutoff (Tuesday midnight/Wednesday morning transition)
+if weeks_since_anchor % 4 == 3 and today >= (block_start_wednesday + datetime.timedelta(weeks=3, days=6)):
+    current_block_cycle_num += 1
+    block_start_wednesday = CYCLE_ANCHOR + datetime.timedelta(weeks=current_block_cycle_num * 4)
 
 windows = []
 for i in range(4):
