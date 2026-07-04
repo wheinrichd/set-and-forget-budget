@@ -318,17 +318,24 @@ for b in st.session_state.monthly_bills:
             if ws_date <= d_date <= we_date:
                 window_bills[idx].append({"name": b["name"], "val": b["val"], "is_temp": False, "is_shortfall": False, "is_sf": False})
 
-# 3. Map Fortnightly Alignment (Anchored to your exact June 24th payment date)
-FORTNIGHT_ANCHOR_DATE = datetime.date(2026, 6, 24) 
+# 3. Map Fortnightly Alignment (With custom separate July 1st anchor for Isuzu MU-X)
+FORTNIGHT_ANCHOR_DEFAULT = datetime.date(2026, 6, 24) # Standard fortnightly bills anchor
+FORTNIGHT_ANCHOR_MUX = datetime.date(2026, 7, 1)      # Specific July 1st anchor for MUX only
+
 for idx, (ws_date, we_date) in enumerate(windows):
     for b in st.session_state.weekly_bills:
         if b["freq"] == "Weekly":
             window_bills[idx].append({"name": b["name"], "val": b["val"], "is_temp": False, "is_shortfall": False, "is_sf": False})
         else:
-            weeks_away = int((ws_date - FORTNIGHT_ANCHOR_DATE).days / 7)
+            # Pick the correct anchor date depending on the bill name
+            if "mux" in b["name"].lower() or "isuzu" in b["name"].lower():
+                anchor_date = FORTNIGHT_ANCHOR_MUX
+            else:
+                anchor_date = FORTNIGHT_ANCHOR_DEFAULT
+                
+            weeks_away = int((ws_date - anchor_date).days / 7)
             if weeks_away % 2 == 0:
                 window_bills[idx].append({"name": b["name"], "val": b["val"], "is_temp": False, "is_shortfall": False, "is_sf": False})
-
 # 4. Map Afterpay Ledger
 for plan in st.session_state.afterpay_ledger:
     window_bills[0].append({"name": f"🛍️ AP: {plan['Merchant']}", "val": plan["Fortnightly Cost"], "is_temp": False, "is_shortfall": False, "is_sf": False})
