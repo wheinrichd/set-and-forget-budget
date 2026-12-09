@@ -421,7 +421,7 @@ tab_segments, tab_spend_track, tab_oneoff_temp, tab_add_expense, tab_afterpay = 
     "🗂️ Weekly Segment Core Reference", 
     "💰 Fuel & Grocery Loggers",
     "🚨 One-Off Week Expenses",
-    "➕ Add New Custom Expense", 
+    "✏️ Add / Edit / Delete Expenses", 
     "🛍️ Afterpay Intercept Guard"
 ])
 
@@ -550,16 +550,120 @@ with tab_oneoff_temp:
                     st.rerun()
 
 with tab_add_expense:
+    FREQ_OPTIONS = ["Weekly", "Fortnightly", "Monthly", "Quarterly", "6-Month", "Yearly"]
+
+    st.markdown("### ✏️ Edit or Delete Existing Expenses (Baseline & Custom)")
+    all_editable_expenses = []
+    for b in BASE_MONTHLY:
+        all_editable_expenses.append({
+            "name": b["name"],
+            "val": float(b["val"]),
+            "freq": "Monthly",
+            "day": b.get("day", "1st"),
+            "is_custom": False,
+        })
+    for b in BASE_WEEKLY:
+        all_editable_expenses.append({
+            "name": b["name"],
+            "val": float(b["val"]),
+            "freq": b.get("freq", "Weekly"),
+            "day": b.get("day", "1st"),
+            "is_custom": False,
+        })
+    for b in BASE_LONG_TERM:
+        all_editable_expenses.append({
+            "name": b["name"],
+            "val": float(b["val"]),
+            "freq": b.get("freq", "Yearly"),
+            "day": b.get("day", "1st"),
+            "is_custom": False,
+        })
+    for item in cloud_data["custom_expenses"]:
+        all_editable_expenses.append({
+            "name": item["name"],
+            "val": float(item["val"]),
+            "freq": item.get("freq", "Monthly"),
+            "day": item.get("day", "1st"),
+            "is_custom": True,
+        })
+
+    if all_editable_expenses:
+        expense_labels = [
+            f"{e['name']} — ${e['val']:,.2f} ({e['freq']}) [{'Custom' if e['is_custom'] else 'Baseline'}]"
+            for e in all_editable_expenses
+        ]
+        selected_idx = st.selectbox(
+            "Select an expense to edit or delete",
+            range(len(all_editable_expenses)),
+            format_func=lambda idx: expense_labels[idx],
+            key="edit_baseline_selector"
+        )
+        sel = all_editable_expenses[selected_idx]
+        default_freq_idx = FREQ_OPTIONS.index(sel["freq"]) if sel["freq"] in FREQ_OPTIONS else 2
+
+        with st.form(f"edit_expense_form_{sel['name']}_{sel['is_custom']}"):
+            c_e1, c_e2 = st.columns(2)
+            edit_name = c_e1.text_input("Expense Name", value=sel["name"])
+            edit_amt = c_e2.number_input("Full Bill Amount ($)", min_value=0.0, value=float(sel["val"]), step=5.0)
+            c_e3, c_e4 = st.columns(2)
+            edit_freq = c_e3.selectbox("Billing Cycle Frequency", FREQ_OPTIONS, index=default_freq_idx)
+            edit_day = c_e4.text_input("Due Day / Date (e.g. '14th' or '27 June')", value=str(sel["day"]))
+
+            btn_save_col, btn_del_col = st.columns(2)
+            save_clicked = btn_save_col.form_submit_button("💾 Save Changes", use_container_width=True)
+            delete_clicked = btn_del_col.form_submit_button("🗑️ Delete Expense", use_container_width=True)
+
+            if save_clicked:
+                clean_name = edit_name.strip()
+                clean_day = edit_day.strip() or "1st"
+                if clean_name and edit_amt > 0:
+                    if sel["is_custom"]:
+                        requests.post(APPS_SCRIPT_URL, json={"action": "delete", "sheetName": "custom_expenses", "targetName": sel["name"]})
+                    else:
+                        requests.post(APPS_SCRIPT_URL, json={"action": "add", "sheetName": "deleted_baseline", "rowData": [sel["name"]]})
+                    payload = {
+                        "action": "add",
+                        "sheetName": "custom_expenses",
+                        "rowData": [clean_name, edit_amt, f"{edit_freq} (Custom)", edit_freq, clean_day]
+                    }
+                    requests.post(APPS_SCRIPT_URL, json=payload)
+                    st.success(f"Updated '{clean_name}'!")
+                    time.sleep(0.5)
+                    st.rerun()
+                else:
+                    st.warning("Please enter a valid expense name and an amount greater than $0.")
+
+            if delete_clicked:
+                if sel["is_custom"]:
+                    requests.post(APPS_SCRIPT_URL, json={"action": "delete", "sheetName": "custom_expenses", "targetName": sel["name"]})
+                else:
+                    requests.post(APPS_SCRIPT_URL, json={"action": "add", "sheetName": "deleted_baseline", "rowData": [sel["name"]]})
+                st.success(f"Deleted '{sel['name']}'!")
+                time.sleep(0.5)
+                st.rerun()
+
+    custom_names = {item["name"] for item in cloud_data["custom_expenses"]}
+    restorable_baseline = sorted([n for n in cloud_data["deleted_baseline"] if n not in custom_names])
+    if restorable_baseline:
+        with st.expander(f"♻️ Restore Deleted Baseline Expenses ({len(restorable_baseline)})"):
+            for idx, b_name in enumerate(restorable_baseline):
+                c_r1, c_r2 = st.columns([4, 1])
+                c_r1.markdown(f"🚫 **{b_name}**")
+                if c_r2.button("↩️ Restore", key=f"restore_base_{b_name}_{idx}"):
+                    requests.post(APPS_SCRIPT_URL, json={"action": "delete", "sheetName": "deleted_baseline", "targetName": b_name})
+                    st.rerun()
+
+    st.write("---")
     st.markdown("### ➕ Google Sheet Custom Expense Injection")
     with st.form("custom_expense_form", clear_on_submit=True):
         new_name = st.text_input("Expense Description Name")
         col_f, col_a = st.columns(2)
-        new_freq = col_f.selectbox("Billing Cycle Frequency", ["Weekly", "Fortnightly", "Monthly", "Quarterly", "6-Month", "Yearly"])
+        new_freq = col_f.selectbox("Billing Cycle Frequency", FREQ_OPTIONS)
         new_amt = col_a.number_input("Full Bill Amount ($)", min_value=0.0, step=10.0)
         new_day = st.text_input("Due Day of Month (e.g. '14th')", value="1st")
         if st.form_submit_button("Upload to Google Sheets"):
             if new_name and new_amt > 0:
-                payload = {"action": "add", "sheetName": "custom_expenses", "rowData": [new_name, new_amt, f"{new_freq} (Custom)", new_freq, new_day]}
+                payload = {"action": "add", "sheetName": "custom_expenses", "rowData": [new_name.strip(), new_amt, f"{new_freq} (Custom)", new_freq, new_day.strip() or "1st"]}
                 requests.post(APPS_SCRIPT_URL, json=payload)
                 st.success("Uploaded!"); time.sleep(0.5); st.rerun()
 
